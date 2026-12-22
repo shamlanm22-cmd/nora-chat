@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat App B</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #e5ddd5; display: flex; justify-content: center; align-items: center; height: 100vh; }
+    .screen { width: 100%; max-width: 420px; height: 100vh; max-height: 750px; background: #fff; display: flex; flex-direction: column; box-shadow: 0 4px 20px rgba(0,0,0,0.15); }
+    .screen[hidden] { display: none !important; }
+    .start-box { padding: 30px; display: flex; flex-direction: column; gap: 14px; justify-content: center; height: 100%; background: #f8f9fa; }
+    .start-box h1 { color: #1a56db; text-align: center; }
+    .start-box p { color: #555; text-align: center; font-size: 14px; }
+    .start-box label { font-size: 13px; font-weight: 600; color: #333; margin-top: 6px; }
+    .start-box input { padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 15px; }
+    .start-box button { padding: 12px; background: #1a56db; color: #fff; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 10px; }
+    .error { color: #d32f2f; font-size: 13px; text-align: center; }
+    .hint { font-size: 12px; color: #777; }
+    header { background: #1a56db; color: #fff; padding: 14px; display: flex; align-items: center; gap: 12px; }
+    header button { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; }
+    header div { display: flex; flex-direction: column; }
+    header small { font-size: 12px; color: #bfdbfe; }
+    #messages { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; background: #efeae2; }
+    .msg { max-width: 78%; padding: 8px 12px; border-radius: 10px; font-size: 14px; line-height: 1.4; word-wrap: break-word; }
+    .msg.mine { align-self: flex-end; background: #dbeafe; }
+    .msg.theirs { align-self: flex-start; background: #fff; }
+    .msg .meta { font-size: 10px; color: #667781; text-align: right; margin-top: 4px; }
+    #sendForm { display: flex; padding: 10px; background: #f0f2f5; gap: 8px; }
+    #messageInput { flex: 1; padding: 10px 14px; border: 1px solid #ccc; border-radius: 20px; font-size: 15px; outline: none; }
+    #sendForm button { padding: 10px 18px; background: #1a56db; color: #fff; border: none; border-radius: 20px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <!-- SCREEN 1: type your name and your friend's name -->
+  <main id="startScreen" class="screen">
+    <form id="startForm" class="start-box">
+      <h1>Chat App B</h1>
+      <p>Send text messages to a friend.</p>
+
+      <label for="myName">Your username</label>
+      <input id="myName" type="text" maxlength="15" autocomplete="off" autocapitalize="none" placeholder="example: priya">
+
+      <label for="friendName">Friend's username</label>
+      <input id="friendName" type="text" maxlength="15" autocomplete="off" autocapitalize="none" placeholder="example: ravi">
+
+      <button id="startButton" type="submit">Start chat</button>
+      <p id="startError" class="error" role="alert"></p>
+      <p class="hint">Use 3 to 15 small letters or numbers. No spaces.</p>
+    </form>
+  </main>
+
+  <!-- SCREEN 2: the chat -->
+  <main id="chatScreen" class="screen" hidden>
+    <header>
+      <button id="backButton" type="button" aria-label="Go back">&larr;</button>
+      <div>
+        <strong id="chatTitle"></strong>
+        <small id="connectionText">Connecting...</small>
+      </div>
+    </header>
+
+    <div id="messages" aria-live="polite"></div>
+
+    <form id="sendForm">
+      <input id="messageInput" type="text" maxlength="500" autocomplete="off" placeholder="Type a message" aria-label="Message">
+      <button type="submit">Send</button>
+    </form>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, push, onChildAdded, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDIosOEgXRIuAb7-aLTZwpoLhdQ9-97PIE",
+      authDomain: "messaging-app-26cdd.firebaseapp.com",
+      databaseURL: "https://messaging-app-26cdd-default-rtdb.firebaseio.com",
+      projectId: "messaging-app-26cdd",
+      storageBucket: "messaging-app-26cdd.firebasestorage.app",
+      messagingSenderId: "770967195411",
+      appId: "1:770967195411:web:b7d07f6fc413195ba594e6"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const startScreen = document.getElementById("startScreen");
+    const chatScreen = document.getElementById("chatScreen");
+    const startForm = document.getElementById("startForm");
+    const myNameInput = document.getElementById("myName");
+    const friendNameInput = document.getElementById("friendName");
+    const startError = document.getElementById("startError");
+    const chatTitle = document.getElementById("chatTitle");
+    const connectionText = document.getElementById("connectionText");
+    const messagesDiv = document.getElementById("messages");
+    const sendForm = document.getElementById("sendForm");
+    const messageInput = document.getElementById("messageInput");
+    const backButton = document.getElementById("backButton");
+
+    let currentUser = "";
+    let currentRoomRef = null;
+
+    // Show Firebase connection status
+    onValue(ref(db, ".info/connected"), (snap) => {
+      connectionText.textContent = snap.val() === true ? "Online" : "Connecting...";
+    });
+
+    startForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const me = myNameInput.value.trim().toLowerCase();
+      const friend = friendNameInput.value.trim().toLowerCase();
+      const valid = /^[a-z0-9]{3,15}$/;
+
+      if (!valid.test(me) || !valid.test(friend)) {
+        startError.textContent = "Use 3 to 15 small letters or numbers only (no spaces).";
+        return;
+      }
+      if (me === friend) {
+        startError.textContent = "Your username and friend's username must be different.";
+        return;
+      }
+
+      startError.textContent = "";
+      currentUser = me;
+      // Same room ID for both users regardless of order
+      const roomId = [me, friend].sort().join("_");
+      currentRoomRef = ref(db, "chats/" + roomId);
+
+      chatTitle.textContent = friend;
+      messagesDiv.innerHTML = "";
+      startScreen.hidden = true;
+      chatScreen.hidden = false;
+
+      onChildAdded(currentRoomRef, (snapshot) => {
+        const msg = snapshot.val();
+        if (!msg) return;
+        const div = document.createElement("div");
+        div.className = "msg " + (msg.sender === currentUser ? "mine" : "theirs");
+        const timeStr = msg.time ? new Date(msg.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+        div.innerHTML = `<div></div><div class="meta">${msg.sender} • ${timeStr}</div>`;
+        div.firstChild.textContent = msg.text;
+        messagesDiv.appendChild(div);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+      });
+    });
+
+    sendForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = messageInput.value.trim();
+      if (!text || !currentRoomRef) return;
+      push(currentRoomRef, {
+        sender: currentUser,
+        text: text,
+        time: Date.now()
+      });
+      messageInput.value = "";
+    });
+
+    backButton.addEventListener("click", () => {
+      chatScreen.hidden = true;
+      startScreen.hidden = false;
+      messagesDiv.innerHTML = "";
+    });
+  </script>
+</body>
+</html>
